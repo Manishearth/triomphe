@@ -21,6 +21,10 @@ unstable_dropck_eyepatch = []
 [package.metadata.docs.rs]
 all-features = true
 
+[lints.rust]
+# Set by the ThreadSanitizer CI job; see `Arc::drop_inner`.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(triomphe_tsan)"] }
+
 [dependencies]
 serde = { version = "1.0", default-features = false, optional = true }
 stable_deref_trait = { version = "1.1.1", default-features = false, optional = true }

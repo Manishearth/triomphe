@@ -823,7 +823,10 @@ impl<T: ?Sized> Arc<T> {
         // [1]: (www.boost.org/doc/libs/1_55_0/doc/html/atomic/usage_examples.html)
         //
         // ThreadSanitizer does not model fences, so use an equivalent `Acquire` load
-        // under TSan, as `std::sync::Arc` does.
+        // under TSan, as `std::sync::Arc` does:
+        // https://github.com/rust-lang/rust/blob/9bf4d4d3d630807476ab9ee7f8716c866a50e8c6/library/alloc/src/rcs/arc.rs#L57-L72
+        // `cfg(sanitize = "thread")` is unstable. The TSan CI job sets
+        // `--cfg triomphe_tsan` instead.
         if cfg!(triomphe_tsan) {
             self.inner().count.load(Acquire);
         } else {
