@@ -1081,7 +1081,7 @@ unsafe impl<T: ?Sized, A: Allocator> CloneStableDeref for Arc<T, A> {}
 
 // Safety: `Arc` is `StableDeref`, and a clone owns a strong reference to the same allocation.
 #[cfg(feature = "yoke")]
-unsafe impl<T: ?Sized> yoke::CloneableCart for Arc<T> {}
+unsafe impl<T: ?Sized, A: Allocator> yoke::CloneableCart for Arc<T, A> {}
 
 #[cfg(feature = "serde")]
 impl<'de, T: Deserialize<'de>, A: Allocator + Default> Deserialize<'de> for Arc<T, A> {
@@ -1573,6 +1573,32 @@ mod tests {
         drop(yoke);
         drop(clone);
         assert_eq!(Arc::strong_count(&arc), 1);
+    }
+
+    #[test]
+    #[cfg(feature = "yoke")]
+    fn custom_allocator_carts() {
+        use crate::test_alloc::{CountingAllocator, Counts};
+        use crate::{OffsetArc, ThinArc, UniqueArc};
+
+        fn is_stable_deref<T: stable_deref_trait::StableDeref>() {}
+        is_stable_deref::<UniqueArc<[u8; 5], CountingAllocator<'_>>>();
+
+        let counts = Counts::default();
+        let alloc = CountingAllocator(&counts);
+
+        let arc = Arc::new_in(*b"hello", alloc);
+        crate::assert_yoke_clones_share_cart(arc.clone(), |bytes| &bytes[..]);
+        crate::assert_yoke_clones_share_cart(arc.borrow_arc(), |bytes| &bytes[..]);
+        drop(arc);
+
+        let offset: OffsetArc<[u8; 5], _> = Arc::into_raw_offset(Arc::new_in(*b"hello", alloc));
+        crate::assert_yoke_clones_share_cart(offset, |bytes| &bytes[..]);
+
+        let thin = ThinArc::from_header_and_iter_in((), b"hello".iter().copied(), alloc);
+        crate::assert_yoke_clones_share_cart(thin, |header_slice| &header_slice.slice);
+
+        assert_eq!(counts.get(), (3, 3));
     }
 
     // compile-time check that PartialOrd/Ord is correctly derived

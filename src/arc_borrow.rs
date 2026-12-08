@@ -191,13 +191,16 @@ impl<'a, T: ?Sized, A: Allocator> Deref for ArcBorrow<'a, T, A> {
 }
 
 #[cfg(feature = "stable_deref_trait")]
-unsafe impl<'a, T: ?Sized> stable_deref_trait::StableDeref for ArcBorrow<'a, T> {}
+unsafe impl<'a, T: ?Sized, A: Allocator> stable_deref_trait::StableDeref for ArcBorrow<'a, T, A> {}
 #[cfg(feature = "stable_deref_trait")]
-unsafe impl<'a, T: ?Sized> stable_deref_trait::CloneStableDeref for ArcBorrow<'a, T> {}
+unsafe impl<'a, T: ?Sized, A: Allocator> stable_deref_trait::CloneStableDeref
+    for ArcBorrow<'a, T, A>
+{
+}
 
 // Safety: like `&'a T`, `ArcBorrow` is `StableDeref`, a copy points to the same data, and it owns nothing.
 #[cfg(feature = "yoke")]
-unsafe impl<'a, T: ?Sized> yoke::CloneableCart for ArcBorrow<'a, T> {}
+unsafe impl<'a, T: ?Sized, A: Allocator> yoke::CloneableCart for ArcBorrow<'a, T, A> {}
 
 // SAFETY:
 // This implementation must guarantee that it is sound to call `replace_ptr` with an unsized variant

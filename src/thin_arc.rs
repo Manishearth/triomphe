@@ -306,13 +306,13 @@ impl<H, T, A: Allocator> Deref for ThinArc<H, T, A> {
 }
 
 #[cfg(feature = "stable_deref_trait")]
-unsafe impl<H, T> stable_deref_trait::StableDeref for ThinArc<H, T> {}
+unsafe impl<H, T, A: Allocator> stable_deref_trait::StableDeref for ThinArc<H, T, A> {}
 #[cfg(feature = "stable_deref_trait")]
-unsafe impl<H, T> stable_deref_trait::CloneStableDeref for ThinArc<H, T> {}
+unsafe impl<H, T, A: Allocator> stable_deref_trait::CloneStableDeref for ThinArc<H, T, A> {}
 
 // Safety: `ThinArc` is `StableDeref`, and a clone owns a strong reference to the same allocation.
 #[cfg(feature = "yoke")]
-unsafe impl<H, T> yoke::CloneableCart for ThinArc<H, T> {}
+unsafe impl<H, T, A: Allocator> yoke::CloneableCart for ThinArc<H, T, A> {}
 
 impl<H, T, A: Allocator> Clone for ThinArc<H, T, A> {
     #[inline]

@@ -363,7 +363,7 @@ impl<T: ?Sized, A: Allocator> Deref for UniqueArc<T, A> {
 }
 
 #[cfg(feature = "stable_deref_trait")]
-unsafe impl<T: ?Sized> stable_deref_trait::StableDeref for UniqueArc<T> {}
+unsafe impl<T: ?Sized, A: Allocator> stable_deref_trait::StableDeref for UniqueArc<T, A> {}
 
 impl<T: ?Sized, A: Allocator> DerefMut for UniqueArc<T, A> {
     #[inline]

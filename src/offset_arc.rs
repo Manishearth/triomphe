@@ -73,13 +73,13 @@ impl<T: ?Sized, A: Allocator> Deref for OffsetArc<T, A> {
 }
 
 #[cfg(feature = "stable_deref_trait")]
-unsafe impl<T: ?Sized> stable_deref_trait::StableDeref for OffsetArc<T> {}
+unsafe impl<T: ?Sized, A: Allocator> stable_deref_trait::StableDeref for OffsetArc<T, A> {}
 #[cfg(feature = "stable_deref_trait")]
-unsafe impl<T: ?Sized> stable_deref_trait::CloneStableDeref for OffsetArc<T> {}
+unsafe impl<T: ?Sized, A: Allocator> stable_deref_trait::CloneStableDeref for OffsetArc<T, A> {}
 
 // Safety: `OffsetArc` is `StableDeref`, and a clone owns a strong reference to the same allocation.
 #[cfg(feature = "yoke")]
-unsafe impl<T: ?Sized> yoke::CloneableCart for OffsetArc<T> {}
+unsafe impl<T: ?Sized, A: Allocator> yoke::CloneableCart for OffsetArc<T, A> {}
 
 impl<T: ?Sized, A: Allocator> Clone for OffsetArc<T, A> {
     #[inline]
