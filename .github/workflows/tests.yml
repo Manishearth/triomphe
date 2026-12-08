@@ -8,10 +8,8 @@ jobs:
     strategy:
       matrix:
         rust:
-          # MSRV is 1.100 (stable `Allocator`). rustup can't install `1.100` until it is
-          # released, and today's beta *is* 1.100, so test on beta for now.
-          # Once 1.100 ships, replace `beta` with `stable` and `1.100`.
-          - beta
+          - stable
+          - "1.100"
           - nightly
     steps:
       - uses: actions/checkout@v4
