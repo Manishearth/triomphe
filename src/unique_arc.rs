@@ -13,7 +13,7 @@ use core::ptr::{self, addr_of_mut};
 use serde::{Deserialize, Serialize};
 
 use crate::iterator_as_exact_size_iterator::IteratorAsExactSizeIterator;
-use crate::{AllocError, HeaderSlice, mdref};
+use crate::{mdref, AllocError, HeaderSlice};
 
 use super::{Arc, ArcInner};
 
@@ -361,6 +361,9 @@ impl<T: ?Sized, A: Allocator> Deref for UniqueArc<T, A> {
         &self.0
     }
 }
+
+#[cfg(feature = "stable_deref_trait")]
+unsafe impl<T: ?Sized> stable_deref_trait::StableDeref for UniqueArc<T> {}
 
 impl<T: ?Sized, A: Allocator> DerefMut for UniqueArc<T, A> {
     #[inline]
