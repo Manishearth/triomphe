@@ -907,9 +907,10 @@ impl<A: Allocator> Drop for Deallocate<A> {
 #[inline(never)]
 unsafe fn drop_arc_inner<T: ?Sized, A: Allocator>(inner: *mut ArcInner<T, A>) {
     // SAFETY: the caller guarantees `inner` is live, initialized, and uniquely owned, so we
-    // can read its layout, move the allocator out (it is never read again), and drop `data`.
-    // `inner` came from `allocator` with this layout, which upholds `Deallocate`'s invariant.
-    let layout = Layout::for_value(&*inner);
+    // can move the allocator out (it is never read again) and drop `data`. `inner` has the
+    // metadata it was allocated with, so `for_value_raw` (which only uses the metadata) returns
+    // the layout `allocator` used, upholding `Deallocate`'s invariant.
+    let layout = Layout::for_value_raw(inner);
     let allocator = ptr::read(addr_of_mut!((*inner).allocator));
     let _deallocate = Deallocate {
         allocator,
