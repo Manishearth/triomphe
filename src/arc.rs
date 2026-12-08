@@ -1,6 +1,6 @@
 use alloc::alloc::{handle_alloc_error, Global};
 use alloc::boxed::Box;
-use core::alloc::{Allocator, Layout};
+use core::alloc::{Allocator, Layout, LayoutError};
 use core::borrow;
 use core::cmp::Ordering;
 use core::convert::From;
@@ -40,6 +40,22 @@ unsafe impl<T: ?Sized + Sync + Send, A: Allocator + Send + Sync> Send for ArcInn
 unsafe impl<T: ?Sized + Sync + Send, A: Allocator + Send + Sync> Sync for ArcInner<T, A> {}
 
 impl<T: ?Sized, A: Allocator> ArcInner<T, A> {
+    /// Returns the padded layout of an `ArcInner<T, A>` whose `data` has `value_layout`,
+    /// along with the offset of the `data` field.
+    ///
+    /// This mirrors the `repr(C)` layout of `ArcInner`: `count`, then `allocator`, then `data`.
+    const fn layout(value_layout: Layout) -> Result<(Layout, usize), LayoutError> {
+        let count = Layout::new::<atomic::AtomicUsize>();
+        let header = match count.extend(Layout::new::<A>()) {
+            Ok((header, _)) => header,
+            Err(e) => return Err(e),
+        };
+        match header.extend(value_layout) {
+            Ok((layout, offset)) => Ok((layout.pad_to_align(), offset)),
+            Err(e) => Err(e),
+        }
+    }
+
     /// Compute the offset of the `data` field within `ArcInner<T, A>`.
     ///
     /// # Safety
@@ -53,11 +69,7 @@ impl<T: ?Sized, A: Allocator> ArcInner<T, A> {
         // We can use `Layout::for_value_raw` when it is stable.
         let value = &*value;
 
-        let Ok((layout, _)) = Layout::new::<atomic::AtomicUsize>().extend(Layout::new::<A>())
-        else {
-            panic!("failed to extend allocator layout")
-        };
-        let Ok((_, offset)) = layout.extend(Layout::for_value(value)) else {
+        let Ok((_, offset)) = Self::layout(Layout::for_value(value)) else {
             panic!("failed to extend")
         };
         offset
@@ -445,17 +457,9 @@ impl<T: ?Sized> Arc<T> {
     ) -> NonNull<ArcInner<T>> {
         // Recompute the full layout so that we can preserve the historical
         // "layout too big" panic and the `handle_alloc_error` abort.
-        //
-        // Safety: same conditions as `try_allocate_for_layout`.
-        let full_layout = Layout::new::<atomic::AtomicUsize>()
-            .extend(Layout::new::<Global>())
-            .expect("layout too big")
-            .0
-            .extend(value_layout)
-            .expect("layout too big")
-            .0
-            .pad_to_align();
+        let (full_layout, _) = ArcInner::<T>::layout(value_layout).expect("layout too big");
 
+        // Safety: same conditions as `try_allocate_for_layout`.
         match unsafe { Self::try_allocate_for_layout(value_layout, mem_to_arcinner) } {
             Ok(p) => p,
             // The layout was already validated above, so the only way the
@@ -501,14 +505,7 @@ impl<T: ?Sized, A: Allocator> Arc<T, A> {
         // 1. Caller ensures that value_layout is the layout of T
         // 2. ArcInner is repr(C)
         // 3. Thus, full_layout is layout of ArcInner<T, A>
-        let full_layout = Layout::new::<atomic::AtomicUsize>()
-            .extend(Layout::new::<A>())
-            .expect("layout too big")
-            .0
-            .extend(value_layout)
-            .map_err(|_| AllocError)?
-            .0
-            .pad_to_align();
+        let (full_layout, _) = ArcInner::<T, A>::layout(value_layout).map_err(|_| AllocError)?;
 
         // ArcInner never has a zero size
         let ptr = allocator
@@ -571,11 +568,8 @@ impl<H, T, A: Allocator> Arc<HeaderSlice<H, [T]>, A> {
             .expect("Requested size too big")
             .0
             .pad_to_align();
-        let full_layout = Layout::new::<ArcInner<(), A>>()
-            .extend(value_layout)
-            .expect("layout too big")
-            .0
-            .pad_to_align();
+        let (full_layout, _) =
+            ArcInner::<HeaderSlice<H, [T]>, A>::layout(value_layout).expect("layout too big");
 
         match Self::try_allocate_for_header_and_slice_in(len, allocator) {
             Ok(p) => p,
