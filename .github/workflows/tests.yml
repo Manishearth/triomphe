@@ -65,7 +65,7 @@ jobs:
       - name: Run thread sanitizer
         env:
           RUSTDOCFLAGS: -Zsanitizer=thread
-          RUSTFLAGS: -Zsanitizer=thread
+          RUSTFLAGS: -Zsanitizer=thread --cfg triomphe_tsan
         run: for _ in $(seq 1 10); do cargo test -Zbuild-std --target $(uname -m)-unknown-linux-gnu; done
 
   address_sanitizer:
