@@ -323,21 +323,21 @@ impl<H> HeaderWithLength<H> {
     }
 }
 
-impl<T: ?Sized> From<Arc<HeaderSlice<(), T>>> for Arc<T> {
-    fn from(this: Arc<HeaderSlice<(), T>>) -> Self {
+impl<T: ?Sized, A: Allocator> From<Arc<HeaderSlice<(), T>, A>> for Arc<T, A> {
+    fn from(this: Arc<HeaderSlice<(), T>, A>) -> Self {
         debug_assert_eq!(
             Layout::for_value::<HeaderSlice<(), T>>(&this),
             Layout::for_value::<T>(&this.slice)
         );
 
-        // Safety: `HeaderSlice<(), T>` and `T` has the same layout
+        // Safety: `HeaderSlice<(), T>` and `T` have the same layout
         unsafe { Arc::from_raw_inner(Arc::into_raw_inner(this) as _) }
     }
 }
 
-impl<T: ?Sized> From<Arc<T>> for Arc<HeaderSlice<(), T>> {
-    fn from(this: Arc<T>) -> Self {
-        // Safety: `T` and `HeaderSlice<(), T>` has the same layout
+impl<T: ?Sized, A: Allocator> From<Arc<T, A>> for Arc<HeaderSlice<(), T>, A> {
+    fn from(this: Arc<T, A>) -> Self {
+        // Safety: `T` and `HeaderSlice<(), T>` have the same layout
         unsafe { Arc::from_raw_inner(Arc::into_raw_inner(this) as _) }
     }
 }

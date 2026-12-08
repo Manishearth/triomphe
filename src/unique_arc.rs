@@ -1,4 +1,4 @@
-use alloc::alloc::{Global, Layout};
+use alloc::alloc::{handle_alloc_error, Global, Layout};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::alloc::Allocator;
@@ -66,20 +66,7 @@ impl<T> UniqueArc<T> {
     /// Construct an uninitialized arc
     #[inline]
     pub fn new_uninit() -> UniqueArc<MaybeUninit<T>> {
-        // Delegate to the shared `Arc` allocation helper so that there is a
-        // single out-of-memory code path in the crate.
-        //
-        // Safety: the closure only changes the type of the pointer.
-        let inner = unsafe {
-            Arc::<MaybeUninit<T>>::allocate_for_layout(Layout::new::<MaybeUninit<T>>(), |mem| {
-                mem as *mut ArcInner<MaybeUninit<T>>
-            })
-        };
-
-        UniqueArc(Arc {
-            p: inner,
-            phantom: PhantomData,
-        })
+        UniqueArc::new_uninit_in(Global)
     }
 
     /// Fallible version of [`UniqueArc::new_uninit`].
@@ -87,20 +74,12 @@ impl<T> UniqueArc<T> {
     /// Returns `Err(AllocError)` instead of aborting on allocation failure.
     #[inline]
     pub fn try_new_uninit() -> Result<UniqueArc<MaybeUninit<T>>, AllocError> {
-        // Safety: the closure only changes the type of the pointer.
-        let inner = unsafe {
-            Arc::<MaybeUninit<T>>::try_allocate_for_layout(
-                Layout::new::<MaybeUninit<T>>(),
-                |mem| mem as *mut ArcInner<MaybeUninit<T>>,
-            )?
-        };
-
-        Ok(UniqueArc(Arc {
-            p: inner,
-            phantom: PhantomData,
-        }))
+        UniqueArc::try_new_uninit_in(Global)
     }
 
+    // Only implemented for `Global`: freeing via `Box::from_raw` assumes the global
+    // allocator. Supporting a custom allocator means moving it out of the `ArcInner`
+    // before deallocating; that is deferred to a follow-up PR.
     /// Gets the inner value of the unique arc
     pub fn into_inner(this: Self) -> T {
         // Wrap the Arc in a `ManuallyDrop` so that its drop routine never runs
@@ -114,6 +93,52 @@ impl<T> UniqueArc<T> {
         //         arc will not perform its drop routine since we've
         //         wrapped it in a `ManuallyDrop`
         unsafe { Box::from_raw(this.ptr()).data }
+    }
+}
+
+impl<T, A: Allocator> UniqueArc<T, A> {
+    /// Construct a new `UniqueArc` using the provided allocator.
+    #[inline]
+    pub fn new_in(data: T, allocator: A) -> Self {
+        UniqueArc(Arc::new_in(data, allocator))
+    }
+
+    /// Fallible version of [`UniqueArc::new_in`].
+    ///
+    /// Returns `Err(AllocError)` instead of aborting on allocation failure.
+    #[inline]
+    pub fn try_new_in(data: T, allocator: A) -> Result<Self, AllocError> {
+        Arc::try_new_in(data, allocator).map(UniqueArc)
+    }
+
+    /// Construct an uninitialized arc using the provided allocator.
+    #[inline]
+    pub fn new_uninit_in(allocator: A) -> UniqueArc<MaybeUninit<T>, A> {
+        match Self::try_new_uninit_in(allocator) {
+            Ok(arc) => arc,
+            Err(AllocError) => handle_alloc_error(Layout::new::<ArcInner<MaybeUninit<T>, A>>()),
+        }
+    }
+
+    /// Fallible version of [`UniqueArc::new_uninit_in`].
+    ///
+    /// Returns `Err(AllocError)` instead of aborting on allocation failure.
+    #[inline]
+    pub fn try_new_uninit_in(allocator: A) -> Result<UniqueArc<MaybeUninit<T>, A>, AllocError> {
+        // Safety: the closure only changes the type of the pointer, and the layout is
+        // that of `MaybeUninit<T>`, which needs no initialization.
+        let inner = unsafe {
+            Arc::<MaybeUninit<T>, A>::try_allocate_for_layout_in(
+                Layout::new::<MaybeUninit<T>>(),
+                allocator,
+                |mem| mem as *mut ArcInner<MaybeUninit<T>, A>,
+            )?
+        };
+
+        Ok(UniqueArc(Arc {
+            p: inner,
+            phantom: PhantomData,
+        }))
     }
 }
 
@@ -195,30 +220,41 @@ impl<T, A: Allocator> UniqueArc<MaybeUninit<T>, A> {
 }
 
 impl<T> UniqueArc<[MaybeUninit<T>]> {
-    /// Create an Arc contains an array `[MaybeUninit<T>]` of `len`.
+    /// Create a `UniqueArc` containing an array `[MaybeUninit<T>]` of `len`.
     pub fn new_uninit_slice(len: usize) -> Self {
-        // Safety (although no unsafe is required):
-        // - `ArcInner` is properly allocated and initialized.
-        //   - `()` and `[MaybeUninit<T>]` do not require special initialization
-        // - The `Arc` is just created and so -- unique.
-        let arc: Arc<HeaderSlice<(), [MaybeUninit<T>]>> =
-            UniqueArc::from_header_and_uninit_slice((), len).0;
-        let arc: Arc<[MaybeUninit<T>]> = arc.into();
-        UniqueArc(arc)
+        Self::new_uninit_slice_in(len, Global)
     }
 
     /// Fallible version of [`UniqueArc::new_uninit_slice`].
     ///
     /// Returns `Err(AllocError)` instead of aborting on allocation failure.
     pub fn try_new_uninit_slice(len: usize) -> Result<Self, AllocError> {
-        let arc: Arc<HeaderSlice<(), [MaybeUninit<T>]>> =
-            UniqueArc::try_from_header_and_uninit_slice((), len)?.0;
-        let arc: Arc<[MaybeUninit<T>]> = arc.into();
-        Ok(UniqueArc(arc))
+        Self::try_new_uninit_slice_in(len, Global)
     }
 }
 
 impl<T, A: Allocator> UniqueArc<[MaybeUninit<T>], A> {
+    /// Create a `UniqueArc` containing an array `[MaybeUninit<T>]` of `len`, using the
+    /// provided allocator.
+    pub fn new_uninit_slice_in(len: usize, allocator: A) -> Self {
+        // Safety (although no unsafe is required):
+        // - `ArcInner` is properly allocated and initialized.
+        //   - `()` and `[MaybeUninit<T>]` do not require special initialization
+        // - The `Arc` is just created and so -- unique.
+        let arc: Arc<HeaderSlice<(), [MaybeUninit<T>]>, A> =
+            UniqueArc::from_header_and_uninit_slice_in((), len, allocator).0;
+        UniqueArc(arc.into())
+    }
+
+    /// Fallible version of [`UniqueArc::new_uninit_slice_in`].
+    ///
+    /// Returns `Err(AllocError)` instead of aborting on allocation failure.
+    pub fn try_new_uninit_slice_in(len: usize, allocator: A) -> Result<Self, AllocError> {
+        let arc: Arc<HeaderSlice<(), [MaybeUninit<T>]>, A> =
+            UniqueArc::try_from_header_and_uninit_slice_in((), len, allocator)?.0;
+        Ok(UniqueArc(arc.into()))
+    }
+
     /// # Safety
     ///
     /// Must initialize all fields before calling this function.
@@ -230,25 +266,10 @@ impl<T, A: Allocator> UniqueArc<[MaybeUninit<T>], A> {
 
 impl<H, T> UniqueArc<HeaderSlice<H, [MaybeUninit<T>]>> {
     /// Creates an Arc for a HeaderSlice using the given header struct and allocated space
-    /// for an unitialized slice of length `len`.
+    /// for an uninitialized slice of length `len`.
     #[inline]
     pub fn from_header_and_uninit_slice(header: H, len: usize) -> Self {
-        let inner = Arc::<HeaderSlice<H, [MaybeUninit<T>]>>::allocate_for_header_and_slice(len);
-
-        unsafe {
-            // Safety: inner is a valid pointer, so this can't go out of bounds
-            let dst = addr_of_mut!((*inner.as_ptr()).data.header);
-
-            // Safety: `dst` is valid for writes (just allocated)
-            ptr::write(dst, header);
-        }
-
-        // Safety: ptr is valid & the inner structure is initialized.
-        // We wrote the header above and the slice can stay unitialized as it's [MaybeUninit<T>]
-        Self(Arc {
-            p: inner,
-            phantom: PhantomData,
-        })
+        Self::from_header_and_uninit_slice_in(header, len, Global)
     }
 
     /// Fallible version of [`UniqueArc::from_header_and_uninit_slice`].
@@ -256,8 +277,18 @@ impl<H, T> UniqueArc<HeaderSlice<H, [MaybeUninit<T>]>> {
     /// Returns `Err(AllocError)` instead of aborting on allocation failure.
     #[inline]
     pub fn try_from_header_and_uninit_slice(header: H, len: usize) -> Result<Self, AllocError> {
-        let inner =
-            Arc::<HeaderSlice<H, [MaybeUninit<T>]>>::try_allocate_for_header_and_slice(len)?;
+        Self::try_from_header_and_uninit_slice_in(header, len, Global)
+    }
+}
+
+impl<H, T, A: Allocator> UniqueArc<HeaderSlice<H, [MaybeUninit<T>]>, A> {
+    /// Version of [`UniqueArc::from_header_and_uninit_slice`] that allocates with
+    /// `allocator`.
+    #[inline]
+    pub fn from_header_and_uninit_slice_in(header: H, len: usize, allocator: A) -> Self {
+        let inner = Arc::<HeaderSlice<H, [MaybeUninit<T>]>, A>::allocate_for_header_and_slice_in(
+            len, allocator,
+        );
 
         unsafe {
             // Safety: inner is a valid pointer, so this can't go out of bounds
@@ -268,15 +299,43 @@ impl<H, T> UniqueArc<HeaderSlice<H, [MaybeUninit<T>]>> {
         }
 
         // Safety: ptr is valid & the inner structure is initialized.
-        // We wrote the header above and the slice can stay unitialized as it's [MaybeUninit<T>]
+        // We wrote the header above and the slice can stay uninitialized as it's [MaybeUninit<T>]
+        Self(Arc {
+            p: inner,
+            phantom: PhantomData,
+        })
+    }
+
+    /// Fallible version of [`UniqueArc::from_header_and_uninit_slice_in`].
+    ///
+    /// Returns `Err(AllocError)` instead of aborting on allocation failure.
+    #[inline]
+    pub fn try_from_header_and_uninit_slice_in(
+        header: H,
+        len: usize,
+        allocator: A,
+    ) -> Result<Self, AllocError> {
+        let inner =
+            Arc::<HeaderSlice<H, [MaybeUninit<T>]>, A>::try_allocate_for_header_and_slice_in(
+                len, allocator,
+            )?;
+
+        unsafe {
+            // Safety: inner is a valid pointer, so this can't go out of bounds
+            let dst = addr_of_mut!((*inner.as_ptr()).data.header);
+
+            // Safety: `dst` is valid for writes (just allocated)
+            ptr::write(dst, header);
+        }
+
+        // Safety: ptr is valid & the inner structure is initialized.
+        // We wrote the header above and the slice can stay uninitialized as it's [MaybeUninit<T>]
         Ok(Self(Arc {
             p: inner,
             phantom: PhantomData,
         }))
     }
-}
 
-impl<H, T, A: Allocator> UniqueArc<HeaderSlice<H, [MaybeUninit<T>]>, A> {
     /// # Safety
     ///
     /// Must initialize all fields before calling this function.
@@ -500,5 +559,62 @@ mod tests {
         assert_eq!(*unsafe { UniqueArc::assume_init(uninit) }, 6);
 
         assert_eq!(counts.get(), (5, 5));
+    }
+
+    #[test]
+    fn custom_allocator_constructors() {
+        use crate::test_alloc::{CountingAllocator, Counts};
+        use crate::HeaderSlice;
+
+        type UninitSlice = [MaybeUninit<u16>];
+        // A `u8` header before `u32` elements forces padding between the header and the
+        // slice, so a wrong slice offset reads or writes the wrong bytes.
+        type UninitHeaderSlice = HeaderSlice<u8, [MaybeUninit<u32>]>;
+
+        // `CountingAllocator` is over-aligned and stored in `ArcInner`, so `data` is not at
+        // its `Global` offset; pointer math that ignores the allocator breaks here.
+        let counts = Counts::default();
+        let alloc = CountingAllocator(&counts);
+
+        let mut unique = UniqueArc::new_in(1, alloc);
+        *unique += 1;
+        assert_eq!(*unique.shareable(), 2);
+        assert_eq!(*UniqueArc::try_new_in(3, alloc).unwrap(), 3);
+
+        let mut uninit = UniqueArc::<u64, _>::new_uninit_in(alloc);
+        uninit.write(4);
+        assert_eq!(*unsafe { UniqueArc::assume_init(uninit) }, 4);
+        let mut uninit = UniqueArc::<u64, _>::try_new_uninit_in(alloc).unwrap();
+        uninit.write(5);
+        assert_eq!(*unsafe { UniqueArc::assume_init(uninit) }, 5);
+
+        let mut slice = UniqueArc::<UninitSlice, _>::new_uninit_slice_in(3, alloc);
+        for (i, x) in slice.iter_mut().enumerate() {
+            x.write(i as u16);
+        }
+        assert_eq!(*unsafe { UniqueArc::assume_init_slice(slice) }, [0, 1, 2]);
+        // An empty slice still allocates the `ArcInner` header, so it must be freed too.
+        let slice = UniqueArc::<UninitSlice, _>::try_new_uninit_slice_in(0, alloc).unwrap();
+        assert!(unsafe { UniqueArc::assume_init_slice(slice) }.is_empty());
+
+        let mut hs =
+            UniqueArc::<UninitHeaderSlice, _>::from_header_and_uninit_slice_in(6, 2, alloc);
+        hs.slice[0].write(7);
+        hs.slice[1].write(8);
+        let hs = unsafe { hs.assume_init_slice_with_header() };
+        assert_eq!((hs.header, &hs.slice), (6, &[7, 8][..]));
+        // Shadowing `hs` below would not drop this one, so free it before the final count.
+        drop(hs);
+
+        let mut hs =
+            UniqueArc::<UninitHeaderSlice, _>::try_from_header_and_uninit_slice_in(9, 1, alloc)
+                .unwrap();
+        hs.slice[0].write(10);
+        let hs = unsafe { hs.assume_init_slice_with_header() };
+        assert_eq!((hs.header, &hs.slice), (9, &[10][..]));
+        drop(hs);
+
+        // One allocation per constructor above, and every one was freed through `alloc`.
+        assert_eq!(counts.get(), (8, 8));
     }
 }
