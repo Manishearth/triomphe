@@ -303,9 +303,7 @@ impl<T: ?Sized, A: Allocator> Arc<T, A> {
         let arc_inner_ptr = ptr.byte_sub(offset_of_data);
         Arc::from_raw_inner(arc_inner_ptr as *mut ArcInner<T, A>)
     }
-}
 
-impl<T: ?Sized, A: Allocator> Arc<T, A> {
     /// Converts a `OffsetArc` into an `Arc`. This consumes the `OffsetArc`, so the refcount
     /// is not modified.
     #[inline]
@@ -337,9 +335,7 @@ impl<T: ?Sized, A: Allocator> Arc<T, A> {
         // and `&self` keeps a strong reference alive for the borrow's lifetime.
         unsafe { ArcBorrow(NonNull::new_unchecked(self.as_ptr() as *mut T), PhantomData) }
     }
-}
 
-impl<T: ?Sized, A: Allocator> Arc<T, A> {
     /// Returns the raw pointer.
     ///
     /// Same as into_raw except `self` isn't consumed.
@@ -370,9 +366,7 @@ impl<T: ?Sized, A: Allocator> Arc<T, A> {
     pub fn strong_count(this: &Self) -> usize {
         this.inner().count.load(Relaxed)
     }
-}
 
-impl<T: ?Sized, A: Allocator> Arc<T, A> {
     #[inline]
     pub(super) const fn into_raw_inner(this: Self) -> *mut ArcInner<T, A> {
         let this = ManuallyDrop::new(this);
@@ -389,9 +383,7 @@ impl<T: ?Sized, A: Allocator> Arc<T, A> {
             phantom: PhantomData,
         }
     }
-}
 
-impl<T: ?Sized, A: Allocator> Arc<T, A> {
     #[inline]
     pub(super) const fn inner(&self) -> &ArcInner<T, A> {
         // This unsafety is ok because while this arc is alive we're guaranteed
@@ -797,16 +789,12 @@ impl<T: ?Sized, A: Allocator> Arc<T, A> {
             None
         }
     }
-}
 
-impl<T: ?Sized, A: Allocator> Arc<T, A> {
     /// Provides unique access to the arc _if_ the `Arc` is uniquely owned.
     pub fn get_unique(this: &mut Self) -> Option<&mut UniqueArc<T, A>> {
         Self::try_as_unique(this).ok()
     }
-}
 
-impl<T: ?Sized, A: Allocator> Arc<T, A> {
     /// Whether or not the `Arc` is uniquely owned (is the refcount 1?).
     pub fn is_unique(&self) -> bool {
         // See the extensive discussion in [1] for why this needs to be Acquire.
@@ -819,9 +807,7 @@ impl<T: ?Sized, A: Allocator> Arc<T, A> {
     pub fn count(this: &Self) -> usize {
         this.inner().count.load(Acquire)
     }
-}
 
-impl<T: ?Sized, A: Allocator> Arc<T, A> {
     /// Returns a [`UniqueArc`] if the [`Arc`] has exactly one strong reference.
     ///
     /// Otherwise, an [`Err`] is returned with the same [`Arc`] that was
