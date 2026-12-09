@@ -9,7 +9,7 @@ keywords = ["arc", "ffi", "sync", "data-structure"]
 categories = ["concurrency", "data-structures"]
 
 # MSRV policy: May be updated in minor versions
-rust-version = "1.85"
+rust-version = "1.100"
 edition = "2021"
 
 [features]
@@ -24,7 +24,7 @@ yoke = ["dep:yoke", "stable_deref_trait"]
 all-features = true
 
 [lints.rust]
-# Set by the ThreadSanitizer CI job; see `Arc::drop_inner`.
+# Set by the ThreadSanitizer CI job; see `drop_arc` in src/arc.rs.
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(triomphe_tsan)"] }
 
 [dependencies]

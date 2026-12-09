@@ -9,7 +9,7 @@ jobs:
       matrix:
         rust:
           - stable
-          - 1.85
+          - "1.100"
           - nightly
     steps:
       - uses: actions/checkout@v4
