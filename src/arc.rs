@@ -60,16 +60,11 @@ impl<T: ?Sized, A: Allocator> ArcInner<T, A> {
     ///
     /// # Safety
     ///
-    /// - The pointer must be created from `Arc::into_raw` or similar functions
-    /// - The pointee must be initialized (`&*value` must not be UB).
-    ///   That happens automatically if the pointer comes from `Arc` and type was not changed.
-    ///   This is **not** the case, for example, when `Arc` was uninitialized `MaybeUninit<T>`
-    ///   and the pointer was cast to `*const T`.
+    /// The pointer must be created from `Arc::into_raw` or similar functions, so that its
+    /// metadata is valid for [`Layout::for_value_raw`]. The pointee is not read, so it does
+    /// not need to be initialized.
     const unsafe fn offset_of_data(value: *const T) -> usize {
-        // We can use `Layout::for_value_raw` when it is stable.
-        let value = &*value;
-
-        let Ok((_, offset)) = Self::layout(Layout::for_value(value)) else {
+        let Ok((_, offset)) = Self::layout(Layout::for_value_raw(value)) else {
             panic!("failed to extend")
         };
         offset
@@ -316,7 +311,8 @@ impl<T: ?Sized, A: Allocator> Arc<T, A> {
         // To find the corresponding pointer to the `ArcInner` we need
         // to subtract the offset of the `data` field from the pointer.
 
-        // SAFETY: `ptr` comes from `ArcInner.data`, so it must be initialized.
+        // SAFETY: `ptr` comes from `ArcInner.data`, so its metadata is the one it was
+        // allocated with.
         let offset_of_data = ArcInner::<T, A>::offset_of_data(ptr);
 
         // SAFETY: `from_raw_inner` expects a pointer to the beginning of the allocation,
