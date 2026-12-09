@@ -346,7 +346,10 @@ impl<T: ?Sized, A: Allocator> Arc<T, A> {
         }
     }
 
-    /// Produce a pointer to the data that can be converted back to an `Arc`.
+    /// Produce a pointer to the data that can be converted back
+    /// to an Arc. This is basically an `&Arc<T>`, without the extra indirection.
+    /// It has the benefits of an `&T` but also knows about the underlying refcount
+    /// and can be converted into more `Arc<T>`s if necessary.
     #[inline]
     pub const fn borrow_arc(&self) -> ArcBorrow<'_, T, A> {
         // SAFETY: `as_ptr` is non-null and keeps provenance over the whole `ArcInner`,
@@ -756,6 +759,7 @@ impl<T: Clone, A: Allocator + Clone> Arc<T, A> {
     #[inline]
     pub fn make_mut(this: &mut Self) -> &mut T {
         if !this.is_unique() {
+            // Another pointer exists; clone
             let allocator = this.inner().allocator.clone();
             *this = Arc::new_in(T::clone(this), allocator);
         }
