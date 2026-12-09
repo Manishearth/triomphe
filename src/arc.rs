@@ -950,7 +950,17 @@ fn drop_arc<T: ?Sized, A: Allocator>(arc: &mut Arc<T, A>) {
     // running in thread B.
     //
     // [1]: (www.boost.org/doc/libs/1_55_0/doc/html/atomic/usage_examples.html)
-    atomic::fence(Acquire);
+    //
+    // ThreadSanitizer does not model fences, so use an equivalent `Acquire` load
+    // under TSan, as `std::sync::Arc` does:
+    // https://github.com/rust-lang/rust/blob/9bf4d4d3d630807476ab9ee7f8716c866a50e8c6/library/alloc/src/rcs/arc.rs#L57-L72
+    // `cfg(sanitize = "thread")` is unstable. The TSan CI job sets
+    // `--cfg triomphe_tsan` instead.
+    if cfg!(triomphe_tsan) {
+        arc.inner().count.load(Acquire);
+    } else {
+        atomic::fence(Acquire);
+    }
 
     // SAFETY: we just released the last strong reference, and the fence above orders
     // all prior uses of the data before this deallocation.
