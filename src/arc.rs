@@ -254,7 +254,7 @@ impl<T, A: Allocator> Arc<T, A> {
         // value was one), then we know we now can reconstitute this `Arc` into a `UniqueArc`. Otherwise, there's
         // nothing else for us to do and we return `None` to signal that we weren't the last holder.
         //
-        // Unlike `drop_inner`, we use AcqRel ordering on `fetch_sub` (instead of `fetch_sub(Release)` followed by
+        // Unlike `drop_arc`, we use AcqRel ordering on `fetch_sub` (instead of `fetch_sub(Release)` followed by
         // `load(Acquire)`) to end up with the same outcome, just with a single atomic operation instead. This _is_
         // strictly stronger (in terms of synchronization) but is not materially different: we're simply ensuring that
         // any subsequent mutation of the data through `UniqueArc` cannot be ordered _before_ the reference count is
@@ -962,7 +962,7 @@ fn drop_arc<T: ?Sized, A: Allocator>(arc: &mut Arc<T, A>) {
         atomic::fence(Acquire);
     }
 
-    // SAFETY: we just released the last strong reference, and the fence above orders
+    // SAFETY: we just released the last strong reference, and the `Acquire` above orders
     // all prior uses of the data before this deallocation.
     unsafe { drop_arc_inner(arc.ptr()) };
 }
