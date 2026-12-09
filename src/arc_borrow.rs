@@ -111,8 +111,8 @@ impl<'a, T: ?Sized, A: Allocator> ArcBorrow<'a, T, A> {
     ///
     /// # Safety
     /// - The pointer to `T` must have come from a Triomphe `Arc`, `UniqueArc`, or `ArcBorrow`
-    ///   that remains live (strong count >= 1) for the entire lifetime `'a`, and `T` must not
-    ///   be mutably accessed for the duration of `'a`.
+    ///   with the same allocator type `A`, that remains live (strong count >= 1) for the entire
+    ///   lifetime `'a`, and `T` must not be mutably accessed for the duration of `'a`.
     /// - The pointer to `T` must have full provenance over the `Arc`, `UniqueArc`, or `ArcBorrow`,
     ///   in particular it must not have been derived from a `&T` reference, as references immediately
     ///   lose all provenance over the adjacent reference counts. Triomphe's `Arc` and `ArcBorrow`
@@ -121,9 +121,9 @@ impl<'a, T: ?Sized, A: Allocator> ArcBorrow<'a, T, A> {
     pub const unsafe fn from_ptr(ptr: *const T) -> Self {
         // SAFETY:
         // By this function's `# Safety` precondition, `ptr` came from a live
-        // `Arc`, `UniqueArc`, or `ArcBorrow` (and is therefore non-null and
-        // aligned for `T`), remains live for `'a`, and retains full provenance
-        // over the `ArcInner<T>` allocation.
+        // `Arc`, `UniqueArc`, or `ArcBorrow` with allocator type `A` (and is therefore
+        // non-null and aligned for `T`), remains live for `'a`, and retains full provenance
+        // over the `ArcInner<T, A>` allocation.
         unsafe { ArcBorrow(NonNull::new_unchecked(ptr as *mut T), PhantomData) }
     }
 

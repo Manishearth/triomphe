@@ -251,7 +251,7 @@ impl<H, T, A: Allocator> ThinArc<H, T, A> {
     /// Constructs an ThinArc from a raw pointer.
     ///
     /// The raw pointer must have been previously returned by a call to
-    /// ThinArc::into_raw.
+    /// ThinArc::into_raw on a `ThinArc` with the same allocator type `A`.
     ///
     /// The user of from_raw has to make sure a specific value of T is only dropped once.
     ///
