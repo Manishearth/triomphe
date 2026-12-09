@@ -408,6 +408,7 @@ impl<T: ?Sized, A: Allocator> Arc<T, A> {
 }
 
 impl<T: ?Sized, A: Allocator> Arc<T, A> {
+    #[inline]
     pub(super) const fn inner(&self) -> &ArcInner<T, A> {
         // This unsafety is ok because while this arc is alive we're guaranteed
         // that the inner pointer is valid. Furthermore, we know that the
