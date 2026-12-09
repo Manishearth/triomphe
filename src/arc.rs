@@ -146,26 +146,7 @@ impl<T> Arc<T> {
     /// failure; instead it returns [`AllocError`].
     #[inline]
     pub fn try_new(data: T) -> Result<Self, AllocError> {
-        // `try_allocate_for_layout` takes the layout of the *value* (`T`) and
-        // internally reconstructs the layout of `ArcInner<T>`, so we pass the
-        // layout of `T` here, not of `ArcInner<T>`. This mirrors the existing
-        // `From<Box<T>>` impl.
-        //
-        // Safety: the closure only changes the type of the pointer.
-        let inner = unsafe {
-            Self::try_allocate_for_layout(Layout::new::<T>(), |mem| mem as *mut ArcInner<T>)?
-        };
-
-        unsafe {
-            // Safety: `inner` is freshly allocated, so the `data` field is
-            // valid for writes and not yet initialized.
-            ptr::write(addr_of_mut!((*inner.as_ptr()).data), data);
-        }
-
-        Ok(Arc {
-            p: inner,
-            phantom: PhantomData,
-        })
+        Arc::try_new_in(data, Global)
     }
 
     /// Returns the inner value, if the [`Arc`] has exactly one strong reference.
