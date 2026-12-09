@@ -227,7 +227,7 @@ impl<T: ?Sized, A: Allocator> OffsetArc<T, A> {
         // `ArcInner<T>`. Wrapping the reconstructed `Arc<T>` in `ManuallyDrop`
         // ensures `Arc::from_raw` does not decrement the strong reference count
         // owned by `*self` when `with_arc` returns or if `f` unwinds.
-        let transient = unsafe { ManuallyDrop::new(Arc::from_raw(self.ptr.as_ptr())) };
+        let transient = unsafe { ManuallyDrop::new(Arc::from_raw_in(self.ptr.as_ptr())) };
 
         // Expose the transient Arc to the callback, which may clone it if it wants
         // and forward the result to the user
