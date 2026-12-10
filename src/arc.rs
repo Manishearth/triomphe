@@ -265,6 +265,28 @@ impl<T> Arc<[T]> {
     }
 }
 
+impl<T: ?Sized> Arc<T> {
+    /// Reconstruct the `Arc<T>` from a raw pointer obtained from into_raw()
+    ///
+    /// Note: This raw pointer is offset in the allocation and must be preceded
+    /// by the reference count.
+    ///
+    /// It is recommended to use OffsetArc for this
+    ///
+    /// For an `Arc` in another allocator than the global one, see [`Arc::from_raw_in`]. This
+    /// function is not generic over the allocator so that a call which does not otherwise
+    /// say which allocator it means, such as `drop(Arc::from_raw(ptr))`, has one.
+    ///
+    ///  # Safety
+    /// - The given pointer must be a valid pointer to `T` that came from [`Arc::into_raw`] of an `Arc` in the global allocator.
+    /// - After `from_raw`, the pointer must not be accessed.
+    #[inline]
+    pub const unsafe fn from_raw(ptr: *const T) -> Self {
+        // SAFETY: The caller's, for the global allocator.
+        unsafe { Arc::from_raw_in(ptr) }
+    }
+}
+
 impl<T: ?Sized, A: Allocator> Arc<T, A> {
     /// Convert the `Arc<T>` to a raw pointer, suitable for use across FFI
     ///
@@ -277,7 +299,10 @@ impl<T: ?Sized, A: Allocator> Arc<T, A> {
         mdref(&this).as_ptr()
     }
 
-    /// Reconstruct the `Arc<T>` from a raw pointer obtained from into_raw()
+    /// Reconstruct the `Arc<T, A>` from a raw pointer obtained from into_raw()
+    ///
+    /// This is [`Arc::from_raw`] for an `Arc` in any allocator. It takes no allocator: the
+    /// allocation holds its own, and `A` only names its type.
     ///
     /// Note: This raw pointer is offset in the allocation and must be preceded
     /// by the reference count and allocator value.
@@ -286,9 +311,9 @@ impl<T: ?Sized, A: Allocator> Arc<T, A> {
     ///
     ///  # Safety
     /// - The given pointer must be a valid pointer to `T` that came from [`Arc::into_raw`] for this allocator type `A`.
-    /// - After `from_raw`, the pointer must not be accessed.
+    /// - After `from_raw_in`, the pointer must not be accessed.
     #[inline]
-    pub const unsafe fn from_raw(ptr: *const T) -> Self {
+    pub const unsafe fn from_raw_in(ptr: *const T) -> Self {
         // To find the corresponding pointer to the `ArcInner` we need
         // to subtract the offset of the `data` field from the pointer.
 
@@ -310,7 +335,7 @@ impl<T: ?Sized, A: Allocator> Arc<T, A> {
     pub const fn from_raw_offset(a: OffsetArc<T, A>) -> Self {
         let a = ManuallyDrop::new(a);
         let ptr = mdref(&a).ptr.as_ptr();
-        unsafe { Arc::from_raw(ptr) }
+        unsafe { Arc::from_raw_in(ptr) }
     }
 
     /// Converts an `Arc` into a `OffsetArc`. This consumes the `Arc`, so the refcount
@@ -1138,6 +1163,18 @@ mod tests {
     use unsize::{CoerceUnsize, Coercion};
 
     #[test]
+    fn from_raw_needs_no_allocator_named() {
+        let raw = Arc::into_raw(Arc::new(5u32));
+        // Nothing here says which allocator the `Arc` is in.
+        drop(unsafe { Arc::from_raw(raw) });
+
+        let raw = Arc::into_raw(Arc::new(7u32));
+        let borrow = unsafe { crate::ArcBorrow::from_ptr(raw) };
+        assert_eq!(*borrow.clone_arc(), 7);
+        drop(unsafe { Arc::from_raw(raw) });
+    }
+
+    #[test]
     fn custom_allocator() {
         let counts = Counts::default();
         let alloc = CountingAllocator(&counts);
@@ -1150,7 +1187,7 @@ mod tests {
         let clone = Arc::clone(&arc);
         assert_eq!(Arc::count(&arc), 2);
         let raw = Arc::into_raw(clone);
-        let clone = unsafe { Arc::<_, CountingAllocator>::from_raw(raw) };
+        let clone = unsafe { Arc::<_, CountingAllocator>::from_raw_in(raw) };
 
         drop(arc);
         assert_eq!(counts.get(), (1, 0));

@@ -160,6 +160,25 @@ impl<H, T, A: Allocator> ThinArc<H, T, A> {
 }
 
 impl<H, T> ThinArc<H, T, Global> {
+    /// # Safety
+    ///
+    /// Constructs an ThinArc from a raw pointer.
+    ///
+    /// The raw pointer must have been previously returned by a call to
+    /// ThinArc::into_raw on a `ThinArc` in the global allocator. For another allocator, see
+    /// [`ThinArc::from_raw_in`]; this function is not generic over the allocator so that a
+    /// call which does not otherwise say which allocator it means has one.
+    ///
+    /// The user of from_raw has to make sure a specific value of T is only dropped once.
+    ///
+    /// This function is unsafe because improper use may lead to memory unsafety,
+    /// even if the returned ThinArc is never accessed.
+    #[inline]
+    pub const unsafe fn from_raw(ptr: *const c_void) -> Self {
+        // SAFETY: The caller's, for the global allocator.
+        unsafe { ThinArc::from_raw_in(ptr) }
+    }
+
     /// Creates a `ThinArc` for a HeaderSlice using the given header struct and
     /// iterator to generate the slice.
     pub fn from_header_and_iter<I>(header: H, items: I) -> Self
@@ -248,17 +267,18 @@ impl<H, T, A: Allocator> ThinArc<H, T, A> {
 
     /// # Safety
     ///
-    /// Constructs an ThinArc from a raw pointer.
+    /// Constructs an ThinArc from a raw pointer. This is [`ThinArc::from_raw`] for a
+    /// `ThinArc` in any allocator.
     ///
     /// The raw pointer must have been previously returned by a call to
     /// ThinArc::into_raw on a `ThinArc` with the same allocator type `A`.
     ///
-    /// The user of from_raw has to make sure a specific value of T is only dropped once.
+    /// The user of from_raw_in has to make sure a specific value of T is only dropped once.
     ///
     /// This function is unsafe because improper use may lead to memory unsafety,
     /// even if the returned ThinArc is never accessed.
     #[inline]
-    pub const unsafe fn from_raw(ptr: *const c_void) -> Self {
+    pub const unsafe fn from_raw_in(ptr: *const c_void) -> Self {
         unsafe {
             Self {
                 ptr: ptr::NonNull::new_unchecked(ptr as *mut c_void).cast(),

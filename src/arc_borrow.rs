@@ -79,6 +79,29 @@ impl<'a, T: ?Sized, A: Allocator> Clone for ArcBorrow<'a, T, A> {
     }
 }
 
+impl<'a, T: ?Sized> ArcBorrow<'a, T> {
+    /// For constructing from a pointer known to be Arc-backed,
+    /// e.g. if we obtain such a pointer over FFI
+    ///
+    /// For an `Arc` in another allocator than the global one, see [`ArcBorrow::from_ptr_in`].
+    /// This function is not generic over the allocator so that a call which does not
+    /// otherwise say which allocator it means has one.
+    ///
+    /// # Safety
+    /// - The pointer to `T` must have come from a Triomphe `Arc`, `UniqueArc`, or `ArcBorrow`
+    ///   in the global allocator, that remains live (strong count >= 1) for the entire
+    ///   lifetime `'a`, and `T` must not be mutably accessed for the duration of `'a`.
+    /// - The pointer to `T` must have full provenance over the `Arc`, `UniqueArc`, or `ArcBorrow`,
+    ///   in particular it must not have been derived from a `&T` reference, as references immediately
+    ///   lose all provenance over the adjacent reference counts. Triomphe's `Arc` and `ArcBorrow`
+    ///   offer direct APIs for obtaining such a pointer: [`Arc::as_ptr`], [`Arc::into_raw`], and [`ArcBorrow::to_raw`].
+    #[inline]
+    pub const unsafe fn from_ptr(ptr: *const T) -> Self {
+        // SAFETY: The caller's, for the global allocator.
+        unsafe { ArcBorrow::from_ptr_in(ptr) }
+    }
+}
+
 impl<'a, T: ?Sized, A: Allocator> ArcBorrow<'a, T, A> {
     /// Clone this as an `Arc<T>`. This bumps the refcount.
     #[inline]
@@ -91,7 +114,7 @@ impl<'a, T: ?Sized, A: Allocator> ArcBorrow<'a, T, A> {
         // increments the strong count) and forgetting the clone via
         // `mem::forget` (which cannot panic), leaving the returned `Arc<T>`
         // with its own incremented strong reference.
-        let arc = unsafe { Arc::<T, A>::from_raw(self.0.as_ptr()) };
+        let arc = unsafe { Arc::<T, A>::from_raw_in(self.0.as_ptr()) };
         // addref it!
         mem::forget(arc.clone());
         arc
@@ -109,6 +132,8 @@ impl<'a, T: ?Sized, A: Allocator> ArcBorrow<'a, T, A> {
     /// For constructing from a pointer known to be Arc-backed,
     /// e.g. if we obtain such a pointer over FFI
     ///
+    /// This is [`ArcBorrow::from_ptr`] for an `Arc` in any allocator.
+    ///
     /// # Safety
     /// - The pointer to `T` must have come from a Triomphe `Arc`, `UniqueArc`, or `ArcBorrow`
     ///   with the same allocator type `A`, that remains live (strong count >= 1) for the entire
@@ -118,7 +143,7 @@ impl<'a, T: ?Sized, A: Allocator> ArcBorrow<'a, T, A> {
     ///   lose all provenance over the adjacent reference counts. Triomphe's `Arc` and `ArcBorrow`
     ///   offer direct APIs for obtaining such a pointer: [`Arc::as_ptr`], [`Arc::into_raw`], and [`ArcBorrow::to_raw`].
     #[inline]
-    pub const unsafe fn from_ptr(ptr: *const T) -> Self {
+    pub const unsafe fn from_ptr_in(ptr: *const T) -> Self {
         // SAFETY:
         // By this function's `# Safety` precondition, `ptr` came from a live
         // `Arc`, `UniqueArc`, or `ArcBorrow` with allocator type `A` (and is therefore
@@ -162,7 +187,7 @@ impl<'a, T: ?Sized, A: Allocator> ArcBorrow<'a, T, A> {
         // for at least `'a`. Wrapping the reconstructed `Arc<T>` in
         // `ManuallyDrop` ensures the borrowed strong reference count is not
         // decremented when `with_arc` returns or if `f` unwinds.
-        let transient = unsafe { ManuallyDrop::new(Arc::from_raw(self.0.as_ptr())) };
+        let transient = unsafe { ManuallyDrop::new(Arc::from_raw_in(self.0.as_ptr())) };
 
         // Expose the transient Arc to the callback, which may clone it if it wants
         // and forward the result to the user
