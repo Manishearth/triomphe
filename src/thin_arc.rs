@@ -266,6 +266,18 @@ impl<H, T, A: Allocator> ThinArc<H, T, A> {
         self.ptr.cast().as_ptr()
     }
 
+    /// Returns a pointer to the data in the `ThinArc`, similar to `deref`, but for raw pointers.
+    /// Does not modify the refcount.
+    /// The pointer is valid for as long as there are strong counts in the ThinArc.
+    pub const fn data_ptr(&self) -> *const HeaderSliceWithLengthUnchecked<H, T> {
+        // SAFETY: the raw borrow operator and the `raw_inner` function both require the
+        // allocation to be large enough. In a valid `ThinArc` the length field matches the
+        // allocation.
+        //
+        // the raw borrow operator does not create intermediate references
+        unsafe { HeaderSliceWithLengthProtected::raw_inner(&raw const (*thin_to_thick(self)).data) }
+    }
+
     /// # Safety
     ///
     /// Constructs an ThinArc from a raw pointer. This is [`ThinArc::from_raw`] for a
@@ -323,7 +335,10 @@ impl<H, T, A: Allocator> Deref for ThinArc<H, T, A> {
 
     #[inline]
     fn deref(&self) -> &Self::Target {
-        unsafe { (*thin_to_thick(self)).data.inner() }
+        // SAFETY: the pointer points to a valid allocation (guaranteed by `data_ptr`)
+        // The lifetime of the reference is bound to the self parameter so it cannot be used after invalidation
+        // The length field cannot be modified, as a immutable reference is created
+        unsafe { &*self.data_ptr() }
     }
 }
 
