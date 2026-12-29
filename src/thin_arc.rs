@@ -254,15 +254,16 @@ impl<H, T, A: Allocator> ThinArc<H, T, A> {
     /// Returns the address on the heap of the ThinArc itself -- not the T
     /// within it -- for memory reporting.
     #[inline]
+    #[deprecated(since = "0.1.18", note = "use heap_ptr, it does the same thing")]
     pub const fn ptr(&self) -> *const c_void {
-        self.ptr.cast().as_ptr()
+        self.heap_ptr()
     }
 
     /// Returns the address on the heap of the Arc itself -- not the T within it -- for memory
     /// reporting.
     #[inline]
     pub const fn heap_ptr(&self) -> *const c_void {
-        self.ptr()
+        self.ptr.cast().as_ptr()
     }
 
     /// # Safety
@@ -291,15 +292,16 @@ impl<H, T, A: Allocator> ThinArc<H, T, A> {
     #[inline]
     pub const fn into_raw(self) -> *const c_void {
         let this = ManuallyDrop::new(self);
-        mdref(&this).ptr()
+        mdref(&this).heap_ptr()
     }
 
     /// Provides a raw pointer to the data.
     /// The counts are not affected in any way and the ThinArc is not consumed.
     /// The pointer is valid for as long as there are strong counts in the ThinArc.
     #[inline]
+    #[deprecated(since = "0.1.18", note = "use heap_ptr, it does the same thing")]
     pub const fn as_ptr(&self) -> *const c_void {
-        self.ptr()
+        self.heap_ptr()
     }
 
     /// The reference count of this `Arc`.
@@ -479,7 +481,7 @@ impl<H: fmt::Debug, T: fmt::Debug, A: Allocator> fmt::Debug for ThinArc<H, T, A>
 
 impl<H, T, A: Allocator> fmt::Pointer for ThinArc<H, T, A> {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        fmt::Pointer::fmt(&self.ptr(), f)
+        fmt::Pointer::fmt(&self.heap_ptr(), f)
     }
 }
 
@@ -588,7 +590,7 @@ mod tests {
         {
             type ThinArcCanary = ThinArc<Canary, u32>;
             let x: ThinArcCanary = Arc::into_thin(Arc::from_header_and_iter(header, v.into_iter()));
-            let ptr = x.as_ptr();
+            let ptr = x.heap_ptr();
 
             assert_eq!(x.into_raw(), ptr);
 
