@@ -451,9 +451,16 @@ impl<H, T> HeaderSliceWithLengthProtected<H, T> {
         // Safety: only the length is unsafe to mutate
         &mut self.inner.slice
     }
-    pub(crate) const fn inner(&self) -> &HeaderSliceWithLengthUnchecked<H, T> {
-        // This is safe in an immutable context
-        &self.inner
+    /// # SAFETY
+    ///
+    /// `this` must point to an allocation of the correct size
+    pub(crate) const unsafe fn raw_inner(
+        this: *const Self,
+    ) -> *const HeaderSliceWithLengthUnchecked<H, T> {
+        // SAFETY: the allocation has the correct size, because of the function preconditions
+        //
+        // this does not create an intermediate reference
+        unsafe { &raw const (*this).inner }
     }
 }
 

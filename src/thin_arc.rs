@@ -254,15 +254,28 @@ impl<H, T, A: Allocator> ThinArc<H, T, A> {
     /// Returns the address on the heap of the ThinArc itself -- not the T
     /// within it -- for memory reporting.
     #[inline]
+    #[deprecated(since = "0.1.18", note = "use heap_ptr, it does the same thing")]
     pub const fn ptr(&self) -> *const c_void {
-        self.ptr.cast().as_ptr()
+        self.heap_ptr()
     }
 
     /// Returns the address on the heap of the Arc itself -- not the T within it -- for memory
     /// reporting.
     #[inline]
     pub const fn heap_ptr(&self) -> *const c_void {
-        self.ptr()
+        self.ptr.cast().as_ptr()
+    }
+
+    /// Returns a pointer to the data in the `ThinArc`, similar to `deref`, but for raw pointers.
+    /// Does not modify the refcount.
+    /// The pointer is valid for as long as there are strong counts in the ThinArc.
+    pub const fn data_ptr(&self) -> *const HeaderSliceWithLengthUnchecked<H, T> {
+        // SAFETY: the raw borrow operator and the `raw_inner` function both require the
+        // allocation to be large enough. In a valid `ThinArc` the length field matches the
+        // allocation.
+        //
+        // the raw borrow operator does not create intermediate references
+        unsafe { HeaderSliceWithLengthProtected::raw_inner(&raw const (*thin_to_thick(self)).data) }
     }
 
     /// # Safety
@@ -291,15 +304,16 @@ impl<H, T, A: Allocator> ThinArc<H, T, A> {
     #[inline]
     pub const fn into_raw(self) -> *const c_void {
         let this = ManuallyDrop::new(self);
-        mdref(&this).ptr()
+        mdref(&this).heap_ptr()
     }
 
     /// Provides a raw pointer to the data.
     /// The counts are not affected in any way and the ThinArc is not consumed.
     /// The pointer is valid for as long as there are strong counts in the ThinArc.
     #[inline]
+    #[deprecated(since = "0.1.18", note = "use heap_ptr, it does the same thing")]
     pub const fn as_ptr(&self) -> *const c_void {
-        self.ptr()
+        self.heap_ptr()
     }
 
     /// The reference count of this `Arc`.
@@ -321,7 +335,10 @@ impl<H, T, A: Allocator> Deref for ThinArc<H, T, A> {
 
     #[inline]
     fn deref(&self) -> &Self::Target {
-        unsafe { (*thin_to_thick(self)).data.inner() }
+        // SAFETY: the pointer points to a valid allocation (guaranteed by `data_ptr`)
+        // The lifetime of the reference is bound to the self parameter so it cannot be used after invalidation
+        // The length field cannot be modified, as a immutable reference is created
+        unsafe { &*self.data_ptr() }
     }
 }
 
@@ -479,7 +496,7 @@ impl<H: fmt::Debug, T: fmt::Debug, A: Allocator> fmt::Debug for ThinArc<H, T, A>
 
 impl<H, T, A: Allocator> fmt::Pointer for ThinArc<H, T, A> {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        fmt::Pointer::fmt(&self.ptr(), f)
+        fmt::Pointer::fmt(&self.heap_ptr(), f)
     }
 }
 
@@ -588,7 +605,7 @@ mod tests {
         {
             type ThinArcCanary = ThinArc<Canary, u32>;
             let x: ThinArcCanary = Arc::into_thin(Arc::from_header_and_iter(header, v.into_iter()));
-            let ptr = x.as_ptr();
+            let ptr = x.heap_ptr();
 
             assert_eq!(x.into_raw(), ptr);
 
